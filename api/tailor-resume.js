@@ -41,7 +41,7 @@ ${JD_TAILORING_SKILL}
 - remove 只用于重复：同一段经历里两条讲的是同一件事（常见于候选人后来补充的经历和原有一条内容重叠）。把重复那条里独有的事实并进保留的那条（保留的那条 action=rewrite），重复那条 action=remove，reason 写明和哪条重复，例："与'流程拆解与 AI 提效'一条重复，平台信息已并入该条"。和岗位关系弱但不重复的，不要用 remove，压缩改写即可。
 - 只调整空格、标点但侧重点没变的，不算改写，应该用 keep。
 - reason 用一句话，不超过 40 字，例："小标题改为'数据分析'，SQL 归因提到句首，对应 JD 的数据驱动要求"。
-- 正文一般 40–80 个汉字，信息少的条目宁可短，不要注水。
+- 正文一般 40–80 个汉字，且不要比原文明显变长（最多多一成）：简历要排在一页里，加了背景就要删掉别的铺垫；同一个数字或短语不要在一条里出现两次。信息少的条目宁可短，不要注水。
 - reason、gaps、toConfirm 里提到某条经历时，用它的小标题称呼（例如"'渠道复盘'这条"），不要写 bullet_6、exp_1 这类 id。
 - 职业摘要（summary）：若原文有摘要，按岗位改写为 1–2 句、不超过 70 个汉字，只使用档案中能找到依据的信息；若原文为空，返回空字符串。
 - bullets 必须覆盖输入中每一个 bullet 的 id，id 原样返回，不要新增或遗漏。
@@ -118,7 +118,7 @@ export default async function handler(req, res) {
           system: SYSTEM,
           input: `<jd_analysis>\n${JSON.stringify(analysis)}\n</jd_analysis>
 <focus>${JSON.stringify(rewrite.focus || [])}</focus>
-<task>按 title/situation/act/result 四个字段返回。下面这些条目上一轮的改写不合格，issue 说明了原因：titleOnly = 只换了小标题、正文和原文一样；colloquial = 写成了口语。请按《岗位定制改写 Skill》第三步和《简历修改 SOP》第一、二部分重写：正文调整语序、把与 focus 对应的事实放到开头、换用目标岗位的说法，使用简历书面体和 STAR 逻辑；事实不能增加。只返回这些条目，action 一律为 rewrite。</task>
+<task>按 title/situation/act/result 四个字段返回。下面这些条目上一轮的改写不合格，issue 说明了原因：titleOnly = 只换了小标题、正文和原文一样；colloquial = 写成了口语；tooLong = 比原文长太多，要删掉重复和背景铺垫，正文不超过原文字数。请按《岗位定制改写 Skill》第三步和《简历修改 SOP》第一、二部分重写：正文调整语序、把与 focus 对应的事实放到开头、换用目标岗位的说法，使用简历书面体和 STAR 逻辑；事实不能增加。只返回这些条目，action 一律为 rewrite。</task>
 <bullets>${JSON.stringify(
             titleOnly.map((bullet) => ({
               id: bullet.id,

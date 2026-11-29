@@ -124,3 +124,15 @@ describe("header name", () => {
     expect(buildResumeModel(profile).header).toMatchObject({ name: "王欣培", role: "Madelaine" });
   });
 });
+
+describe("education location and contact labels", () => {
+  it("moves a short first details line into the right-side meta", () => {
+    const model = buildResumeModel({
+      ...structuredClone(sampleProfile),
+      education: [{ id: "e", school: "香港城市大学", degree: "硕士", field: "公共管理", startDate: "2025.09", endDate: "2026.10", details: "香港\n核心课程：研究方法" }],
+    });
+    const entry = model.sections.find((section) => section.key === "education").entries[0];
+    expect(entry.meta).toBe("香港 | 2025.09 – 2026.10");
+    expect(entry.secondary).toBe("核心课程：研究方法");
+  });
+});

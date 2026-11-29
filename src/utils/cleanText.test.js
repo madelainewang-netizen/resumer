@@ -4,7 +4,7 @@ import { cleanResumeStrings, cleanResumeText } from "./cleanText";
 describe("cleanResumeText", () => {
   it("removes spaces between Chinese characters", () => {
     expect(cleanResumeText("用 户  研究")).toBe("用户研究");
-    expect(cleanResumeText("汇总 3.2万条笔记、去重得 2万 +篇 UGC ，按内容")).toBe("汇总 3.2万条笔记、去重得 2万 +篇 UGC，按内容");
+    expect(cleanResumeText("汇总 3.2万条笔记、去重得 2万 +篇 UGC ，按内容")).toBe("汇总 3.2万条笔记、去重得 2万+篇 UGC，按内容");
   });
 
   it("removes spaces around Chinese punctuation", () => {
@@ -20,5 +20,14 @@ describe("cleanResumeText", () => {
   it("cleans nested profile strings but leaves photos and ids alone", () => {
     const result = cleanResumeStrings({ basics: { name: "王 欣培", photo: "data: x  y" }, items: [{ id: "a  b", text: "用 户" }] });
     expect(result).toEqual({ basics: { name: "王欣培", photo: "data: x  y" }, items: [{ id: "a  b", text: "用户" }] });
+  });
+});
+
+import { cleanResumeStrings as cleanAll } from "./cleanText";
+describe("contact fields keep their label separator", () => {
+  it("does not glue 小红书 and the account name", () => {
+    const out = cleanAll({ extraContact: "小红书  王皮皮（累计  67万  +浏览）", summary: "用 户  研究" });
+    expect(out.extraContact).toBe("小红书 王皮皮（累计 67万+浏览）");
+    expect(out.summary).toBe("用户研究");
   });
 });

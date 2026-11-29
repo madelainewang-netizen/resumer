@@ -129,6 +129,23 @@ export function parseLinks(raw, labels = CONTACT_LABELS.zh, fallbackLabel = labe
   return items;
 }
 
+/**
+ * 学历右侧统一「地点 | 日期」。导入的简历常把地点放在 details 第一行（"香港\n核心课程：…"），
+ * 第一行很短、没有标点时当作地点挪到右侧。
+ */
+function educationMeta(item, dash) {
+  const lines = String(item.details || "").split("\n");
+  const first = clean(lines[0] || "");
+  const isPlace = lines.length > 1 && first.length > 0 && first.length <= 8 && !/[：:，,；;。、（(]/.test(first);
+  const location = clean(item.location || "") || (isPlace ? first : "");
+  const details = isPlace ? lines.slice(1).join("\n") : item.details;
+  const date = dateRange(item.startDate, item.endDate, dash);
+  return {
+    meta: [location, date].filter(Boolean).join(" | "),
+    secondary: clean(details),
+  };
+}
+
 /** 「王欣培 Madelaine」→ 中文名加粗，英文名灰色；求职意向接在英文名后面。 */
 function splitName(fullName, targetRole) {
   const match = fullName.match(/^([\u3400-\u9fff·•]+)\s+([A-Za-z][A-Za-z .'-]*)$/);
@@ -220,8 +237,7 @@ export function buildResumeModel(profile, { dash = " – ", metaSeparator = " | 
           title: joinParts([item.degree, item.field], " "),
           subtitle: clean(item.school),
           separator: language === "zh" ? "，" : ", ",
-          meta: dateRange(item.startDate, item.endDate, dash),
-          secondary: clean(item.details),
+          ...educationMeta(item, dash),
           bullets: [],
         })),
       );

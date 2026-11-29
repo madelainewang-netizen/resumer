@@ -13,6 +13,8 @@ const CJK_LIKE = `[${CJK}${CJK_PUNCT}]`;
 
 const BETWEEN_CJK = new RegExp(`(${CJK_LIKE})[ \\t\\u00a0\\u3000]+(?=${CJK_LIKE})`, "g");
 const BEFORE_PUNCT = new RegExp(`[ \\t\\u00a0]+(?=[${CJK_PUNCT}])`, "g");
+// "3万 +英文词"、"67万 +浏览"：数字后面的 + 号贴着数字
+const NUMBER_PLUS = /([0-9万千亿])[ \t\u00a0]+\+/g;
 const AFTER_PUNCT = new RegExp(`([${CJK_PUNCT}])[ \\t\\u00a0]+`, "g");
 
 export function cleanResumeText(value) {
@@ -22,14 +24,20 @@ export function cleanResumeText(value) {
     .replace(BETWEEN_CJK, "$1")
     .replace(BEFORE_PUNCT, "")
     .replace(AFTER_PUNCT, "$1")
+    .replace(NUMBER_PLUS, "$1+")
     .replace(/[ \t ]+\n/g, "\n")
     .trim();
 }
 
+const CONTACT_KEYS = new Set(["links", "extraContact"]);
+
 /** 递归清理对象里所有字符串（跳过照片和 id 这类字段）。 */
 export function cleanResumeStrings(value, key = "") {
   if (typeof value === "string") {
-    return key === "photo" || key === "id" || /Id$/.test(key) ? value : cleanResumeText(value);
+    if (key === "photo" || key === "id" || /Id$/.test(key)) return value;
+    // 联系方式里空格是"名称 内容"的分隔（"小红书 王皮皮"），只合并多余空格，不去掉中文之间的空格
+    if (CONTACT_KEYS.has(key)) return value.replace(/[ \t\u00a0]{2,}/g, " ").replace(NUMBER_PLUS, "$1+").trim();
+    return cleanResumeText(value);
   }
   if (Array.isArray(value)) return value.map((item) => cleanResumeStrings(item, key));
   if (value && typeof value === "object") {

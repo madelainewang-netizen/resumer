@@ -134,7 +134,7 @@ describe("to-confirm list", () => {
 import { findWeakRewrites } from "./tailor";
 
 describe("colloquial rewrite check", () => {
-  const input = { experiences: [{ bullets: [{ id: "a", text: "选题复盘：复盘 33 篇历史稿件的收录情况" }] }] };
+  const input = { experiences: [{ bullets: [{ id: "a", text: "选题复盘：复盘 33 篇历史稿件的收录情况，发现高收录选题后调整投稿方向" }] }] };
   it("flags rewrites that slip into spoken Chinese", () => {
     const flagged = findWeakRewrites(input, {
       bullets: [{ id: "a", action: "rewrite", text: "选题复盘：我帮团队把 33 篇稿件整理了一下，然后调整方向" }],
@@ -247,5 +247,36 @@ describe("duplicate bullets, ids and summary", () => {
   it("does not add a summary when the resume has none", () => {
     const merged = mergeTailorRewrite(profile, { bullets: [], summary: "1–2 年增长运营经验" });
     expect(merged.basics.summary).toBe("");
+  });
+});
+
+describe("too-long rewrites", () => {
+  const input = {
+    experiences: [
+      {
+        entryId: "e1",
+        bullets: [
+          { id: "a", text: "渠道复盘：编写SQL将60+个UTM来源归为6类入口，复盘31天曝光与CTR" },
+          { id: "b", text: "海外达人：在Instagram、Facebook评估达人与受众匹配度" },
+        ],
+      },
+    ],
+  };
+  it("flags a rewrite much longer than the original", () => {
+    const weak = findWeakRewrites(input, {
+      bullets: [
+        { id: "a", action: "rewrite", text: "渠道转化归因分析：评友节期间60+个流量来源分散需要横向比较各入口的贡献，编写SQL将60+个UTM来源归为6类入口，复盘连续31天曝光、CTR及评价提交表现，评估入口贡献" },
+      ],
+    });
+    expect(weak[0]?.issue).toBe("tooLong");
+  });
+  it("allows extra length when a duplicate was merged in", () => {
+    const weak = findWeakRewrites(input, {
+      bullets: [
+        { id: "a", action: "rewrite", text: "渠道数据复盘：编写SQL将60+个UTM来源归为6类入口，复盘31天曝光与CTR；在Instagram、Facebook评估达人与受众匹配度" },
+        { id: "b", action: "remove", text: "", reason: "重复" },
+      ],
+    });
+    expect(weak).toEqual([]);
   });
 });

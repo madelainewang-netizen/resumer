@@ -240,16 +240,27 @@ export function findTitleOnlyRewrites(input, rewrite) {
 }
 
 /**
- * 需要退回重写的改写：只换了小标题（titleOnly），或者写成了口语（colloquial）。
+ * 需要退回重写的改写：只换了小标题（titleOnly）、写成了口语（colloquial），或者比原文长太多（tooLong）。
  * 原文本来就有的口语词不算新问题。
  */
 export function findWeakRewrites(input, rewrite) {
   const originals = new Map(input.experiences.flatMap((group) => group.bullets.map((bullet) => [bullet.id, bullet.text])));
+  const groupOf = new Map(
+    input.experiences.flatMap((group) => group.bullets.map((bullet) => [bullet.id, group.bullets.map((item) => item.id)])),
+  );
+  const actions = new Map((rewrite?.bullets || []).map((bullet) => [bullet.id, bullet.action]));
   return (rewrite?.bullets || []).flatMap((bullet) => {
     if (bullet.action !== "rewrite" || !originals.has(bullet.id)) return [];
     const original = originals.get(bullet.id);
     if (isSameWording(bulletBody(original), bulletBody(bullet.text))) return [{ ...bullet, issue: "titleOnly" }];
     if (COLLOQUIAL.test(bullet.text)) return [{ ...bullet, issue: "colloquial" }];
+    // 改写比原文长太多会把整页挤到最小字号（实测：13 条全改写后标准版式排不进一页）
+    // 合并了重复条目的那条，允许加上被合并那条的长度
+    const size = (value) => bulletBody(value).replace(/\s/g, "").length;
+    const merged = (groupOf.get(bullet.id) || [])
+      .filter((id) => id !== bullet.id && actions.get(id) === "remove")
+      .reduce((sum, id) => sum + size(originals.get(id)), 0);
+    if (size(bullet.text) > (size(original) + merged) * 1.2 + 6) return [{ ...bullet, issue: "tooLong" }];
     return [];
   });
 }
