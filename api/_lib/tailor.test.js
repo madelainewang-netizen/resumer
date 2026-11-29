@@ -198,3 +198,54 @@ describe("entry removal advice and 本人", () => {
     expect(buildTailorInput(sampleProfile).experiences[0].entryId).toBe(sampleProfile.experience[0].id);
   });
 });
+
+import { replaceInternalIds } from "./tailor";
+
+describe("duplicate bullets, ids and summary", () => {
+  const profile = {
+    basics: { summary: "" },
+    experience: [
+      {
+        id: "exp_1",
+        company: "SMCP",
+        bullets: [
+          { id: "b1", text: "流程拆解与AI提效：用Trae搭建素材处理Agent，单份降至约30分钟" },
+          { id: "b2", text: "素材处理Agent搭建：用Trae搭建素材处理Agent，人工复核后使用" },
+        ],
+      },
+      { id: "exp_2", company: "美团", bullets: [{ id: "b3", text: "渠道复盘：编写SQL归为6类入口" }] },
+    ],
+    projects: [],
+    customSections: [],
+  };
+
+  it("marks a duplicate bullet for removal without deleting it", () => {
+    const merged = mergeTailorRewrite(profile, {
+      bullets: [
+        { id: "b1", action: "keep", text: profile.experience[0].bullets[0].text, reason: "" },
+        { id: "b2", action: "remove", text: profile.experience[0].bullets[1].text, reason: "与'流程拆解与AI提效'一条重复" },
+        { id: "b3", action: "remove", text: "渠道复盘：编写SQL归为6类入口", reason: "x" },
+      ],
+    });
+    const [b1, b2] = merged.experience[0].bullets;
+    expect(b1.tailorRemoveReason).toBeUndefined();
+    expect(b2.tailorRemoveReason).toContain("重复");
+    expect(b2.text).toBe(profile.experience[0].bullets[1].text);
+    // 整段只有一条时不建议删
+    expect(merged.experience[1].bullets[0].tailorRemoveReason).toBeUndefined();
+  });
+
+  it("replaces leaked internal ids with the bullet title", () => {
+    const merged = mergeTailorRewrite(profile, {
+      bullets: [],
+      toConfirm: ["评友节是否做过 A/B 测试？可补入 b3。", "可补入 bullet_6"],
+    });
+    expect(merged.tailorToConfirm[1]).toBe("可补入");
+    expect(replaceInternalIds("可补入 bullet_x", new Map([["bullet_x", "「渠道复盘」这条"]]))).toBe("可补入 「渠道复盘」这条");
+  });
+
+  it("does not add a summary when the resume has none", () => {
+    const merged = mergeTailorRewrite(profile, { bullets: [], summary: "1–2 年增长运营经验" });
+    expect(merged.basics.summary).toBe("");
+  });
+});

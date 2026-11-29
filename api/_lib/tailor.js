@@ -51,7 +51,7 @@ export const tailorRewriteJSONSchema = {
         required: ["id", "action", "title", "situation", "act", "result", "reason", "verificationRequired"],
         properties: {
           id: { type: "string" },
-          action: { type: "string", enum: ["rewrite", "keep"] },
+          action: { type: "string", enum: ["rewrite", "keep", "remove"] },
           title: { type: "string" },
           situation: { type: "string" },
           act: { type: "string" },
@@ -120,8 +120,29 @@ export function mergeTailorRewrite(profile, rewrite) {
       .filter((bullet) => bullet?.id && String(bullet.text || "").trim())
       .map((bullet) => [bullet.id, bullet]),
   );
+  const removeById = new Map(
+    (rewrite?.bullets || []).filter((bullet) => bullet?.action === "remove").map((bullet) => [bullet.id, bullet]),
+  );
+  const labels = bulletLabels(profile);
+  const tidy = (value) => cleanResumeText(replaceInternalIds(String(value || ""), labels));
+  // 同一段经历里重复的条目：模型给 remove。只作为建议显示，不自动删；整段只剩一条时不建议删
+  const removeReasonFor = (bullets, bullet) => {
+    const next = byId.get(bullet.id) || removeById.get(bullet.id);
+    if (next?.action !== "remove" || bullets.length < 2) return "";
+    return cleanResumeText(String(next.reason || "")) || "与同一段经历里的另一条内容重复";
+  };
   const mapBullets = (bullets = []) =>
     bullets.map((bullet) => {
+      const removeReason = removeReasonFor(bullets, bullet);
+      if (removeReason) {
+        return {
+          ...bullet,
+          originalText: bullet.text,
+          tailorReason: "",
+          tailorRemoveReason: removeReason,
+          verificationRequired: false,
+        };
+      }
       const next = byId.get(bullet.id);
       const proposed = next ? stripFirstPerson(cleanResumeText(next.text)) : bullet.text;
       // 模型说保留、或者只动了空格标点：一律视为未修改，原文原样保留
@@ -144,8 +165,8 @@ export function mergeTailorRewrite(profile, rewrite) {
     .slice(0, 5)
     .map((gap) => ({
       requirement: gap.requirement.trim(),
-      reason: String(gap.reason || "").trim(),
-      evidenceHint: String(gap.evidenceHint || "").trim(),
+      reason: tidy(gap.reason),
+      evidenceHint: tidy(gap.evidenceHint),
     }));
 
   return {
@@ -156,10 +177,13 @@ export function mergeTailorRewrite(profile, rewrite) {
     tailorRemovals: (rewrite?.entries || [])
       .filter((entry) => entry?.decision === "remove" && String(entry.entryId || "").trim())
       .map((entry) => ({ entryId: entry.entryId, reason: cleanResumeText(String(entry.reason || "")) })),
-    tailorToConfirm: (rewrite?.toConfirm || []).map((item) => cleanResumeText(String(item))).filter(Boolean).slice(0, 8),
+    tailorToConfirm: (rewrite?.toConfirm || []).map((item) => tidy(item)).filter(Boolean).slice(0, 8),
     basics: {
       ...profile.basics,
-      summary: cleanResumeText(String(rewrite?.summary || "")) || profile.basics?.summary || "",
+      // 原简历没有摘要就不加：她的版式没有摘要行，模型也容易照抄 JD 的"1–2 年经验"
+      summary: profile.basics?.summary
+        ? cleanResumeText(String(rewrite?.summary || "")) || profile.basics.summary
+        : "",
     },
     experience: (profile.experience || []).map((item) => ({ ...item, bullets: mapBullets(item.bullets) })),
     projects: (profile.projects || []).map((item) => ({ ...item, bullets: mapBullets(item.bullets) })),
@@ -168,6 +192,30 @@ export function mergeTailorRewrite(profile, rewrite) {
       items: (section.items || []).map((item) => ({ ...item, bullets: mapBullets(item.bullets) })),
     })),
   };
+}
+
+/** 每条 bullet 的可读名字（小标题），用来替换模型偶尔漏出来的内部 id。 */
+function bulletLabels(profile) {
+  const labels = new Map();
+  const collect = (items = []) =>
+    items.forEach((item) =>
+      (item.bullets || []).forEach((bullet) => {
+        const title = String(bullet.text || "").match(/^([^：:]{2,18})[：:]/)?.[1]?.trim();
+        labels.set(bullet.id, title ? `「${cleanResumeText(title)}」这条` : "对应的那条经历");
+      }),
+    );
+  collect(profile.experience);
+  collect(profile.projects);
+  (profile.customSections || []).forEach((section) => collect(section.items));
+  return labels;
+}
+
+/** "可补入 bullet_6" → "可补入「本地生活用户增长」这条"；认不出的 id 直接去掉。 */
+export function replaceInternalIds(text, labels = new Map()) {
+  return String(text || "")
+    .replace(/[（(]?\b((?:bullet|item|exp|edu|custom)_[A-Za-z0-9_]+)\b[）)]?/g, (match, id) => labels.get(id) || "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
 /** 找出模型改写中新出现、原文里没有的数字——这是最常见的"编造"。 */
@@ -249,7 +297,7 @@ export function materializeBullets(bullets = [], originals = new Map()) {
   return bullets.map((bullet) => ({
     ...bullet,
     text:
-      bullet.action === "keep" && originals.has(bullet.id)
+      (bullet.action === "keep" || bullet.action === "remove") && originals.has(bullet.id)
         ? originals.get(bullet.id)
         : composeBullet(bullet),
   }));

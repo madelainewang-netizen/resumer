@@ -6,6 +6,7 @@ const bulletSchema = z.object({
   originalText: z.string().optional(),
   verificationRequired: z.boolean().optional(),
   tailorReason: z.string().optional(),
+  tailorRemoveReason: z.string().optional(),
 });
 
 export const profileSchema = z.object({

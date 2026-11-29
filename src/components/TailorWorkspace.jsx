@@ -176,8 +176,12 @@ export default function TailorWorkspace({
   );
   const acceptedCount = changedBullets.filter((bullet) => accepted[bullet.id]).length;
   const condenseIndex = useMemo(
-    () => indexCondenseRecommendations(condensePlan?.recommendations),
-    [condensePlan],
+    () => ({
+      // 生成优化建议时发现的重复条目，和"分析精简空间"用同一套删除/撤销
+      ...indexCondenseRecommendations(duplicateRecommendations(tailoredProfile)),
+      ...indexCondenseRecommendations(condensePlan?.recommendations),
+    }),
+    [condensePlan, tailoredProfile],
   );
 
   const runCondenseAnalysis = async () => {
@@ -1314,5 +1318,22 @@ function TailorLoading({ progress }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function duplicateRecommendations(profile) {
+  if (!profile) return [];
+  return ["experience", "projects"].flatMap((section) =>
+    (profile[section] || []).flatMap((item) =>
+      (item.bullets || [])
+        .filter((bullet) => bullet.tailorRemoveReason)
+        .map((bullet) => ({
+          section,
+          itemId: item.id,
+          bulletId: bullet.id,
+          action: "remove",
+          reason: bullet.tailorRemoveReason,
+        })),
+    ),
   );
 }

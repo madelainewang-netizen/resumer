@@ -1,5 +1,6 @@
 import { emptyProfile } from "../data/defaults";
 import { profileSchema } from "../schemas";
+import { cleanResumeStrings } from "../utils/cleanText";
 import { mergeDuplicateEntries } from "../utils/evidence";
 import { profileSignature } from "../utils/profileSignature";
 
@@ -16,7 +17,7 @@ function readJSON(key, fallback) {
   }
 }
 
-export function normalizeProfile(stored, { mergeDuplicates = true } = {}) {
+export function normalizeProfile(stored, { mergeDuplicates = true, clean = true } = {}) {
   const candidate = {
     ...structuredClone(emptyProfile),
     ...(stored || {}),
@@ -29,8 +30,10 @@ export function normalizeProfile(stored, { mergeDuplicates = true } = {}) {
   };
   const parsed = profileSchema.safeParse(candidate);
   if (!parsed.success) return structuredClone(emptyProfile);
+  // 旧版本导入的简历里留着多余空格（"流程拆解与  AI提效：  Clipping"），读取时一并清理
+  const cleaned = clean ? cleanResumeStrings(parsed.data) : parsed.data;
   // 修复旧版本"补充经历"另起一段造成的重复经历
-  return mergeDuplicateEntries ? mergeDuplicateEntries(parsed.data) : parsed.data;
+  return mergeDuplicates ? mergeDuplicateEntries(cleaned) : cleaned;
 }
 
 export function loadProfile() {
@@ -52,9 +55,9 @@ export function loadSession() {
     activeStep: "profile",
     updatedAt: null,
   });
-  // 合并重复经历会改变档案签名；如果定制结果原本对应的是合并前的档案，同步更新签名，避免被当成过期
+  // 合并重复经历、清理空格会改变档案签名；如果定制结果原本对应的是合并前的档案，同步更新签名，避免被当成过期
   const rawProfile = readJSON(PROFILE_KEY, emptyProfile);
-  const before = profileSignature(normalizeProfile(rawProfile, { mergeDuplicates: false }));
+  const before = profileSignature(normalizeProfile(rawProfile, { mergeDuplicates: false, clean: false }));
   const after = profileSignature(normalizeProfile(rawProfile));
   return {
     ...session,
