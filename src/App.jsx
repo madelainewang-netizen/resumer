@@ -216,7 +216,11 @@ export default function App({ runtime = {} }) {
         jdText={jdText}
         setJDText={setJDText}
         analysis={analysis}
-        setAnalysis={setAnalysis}
+        setAnalysis={(next) => {
+          // 换了 JD 重新分析后，上一份 JD 的改写建议不再适用
+          if (next !== analysis) resetDerivedResume();
+          setAnalysis(next);
+        }}
         profile={profile}
         setProfile={setProfile}
         onProfileChanged={resetDerivedResume}
@@ -232,6 +236,7 @@ export default function App({ runtime = {} }) {
     content = (
       <TailorWorkspace
         profile={profile}
+        setProfile={setProfile}
         analysis={analysis}
         tailoredProfile={tailoredProfile}
         setTailoredProfile={setTailoredProfile}
@@ -255,14 +260,14 @@ export default function App({ runtime = {} }) {
         matchExplanation={matchExplanation}
         setMatchExplanation={setMatchExplanation}
         onSaveVersion={handleSaveVersion}
-        compactLevel={normalizeCompactLevel(tailorWorkspaceState.compactLevel, 2)}
+        compactLevel={normalizeCompactLevel(tailorWorkspaceState.compactLevel)}
         setCompactLevel={(value) =>
           setTailorWorkspaceState((current) => ({
             ...current,
             compactLevel:
               typeof value === "function"
-                ? normalizeCompactLevel(value(current.compactLevel), 2)
-                : normalizeCompactLevel(value, 2),
+                ? normalizeCompactLevel(value(current.compactLevel))
+                : normalizeCompactLevel(value),
           }))
         }
         notify={notify}

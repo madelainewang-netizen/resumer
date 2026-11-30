@@ -5,6 +5,7 @@ import {
   ChevronUp,
   RotateCcw,
   Scissors,
+  MessageSquarePlus,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -29,13 +30,17 @@ import {
   restoreSummary,
 } from "../utils/condenseResume";
 import { profileSignature } from "../utils/profileSignature";
-import { normalizeCompactLevel } from "../utils/resumeLayout";
+import { AUTO_LEVEL, COMPACT_LEVELS, normalizeCompactLevel } from "../utils/resumeLayout";
 import { updateTailoredBullet } from "../utils/tailorProfile";
 import ResumePaper from "./ResumePaper";
 import { LoadingButton, SectionHeader, StatusPill } from "./ui";
+import EvidenceCoach from "./EvidenceCoach";
+import { addEvidenceToProfile, mergeAddedEvidence } from "../utils/evidence";
+import { evaluateRequirementEvidence } from "../utils/matchScore";
 
 export default function TailorWorkspace({
   profile,
+  setProfile,
   analysis,
   tailoredProfile,
   setTailoredProfile,
@@ -60,7 +65,7 @@ export default function TailorWorkspace({
   const removedSkills = workspaceState.removedSkills || {};
   const removedCustomItems = workspaceState.removedCustomItems || {};
   const removedCustomSections = workspaceState.removedCustomSections || {};
-  const compactLevel = normalizeCompactLevel(workspaceState.compactLevel, 0);
+  const compactLevel = normalizeCompactLevel(workspaceState.compactLevel);
   const [condenseLoading, setCondenseLoading] = useState(false);
   const [condenseProgress, setCondenseProgress] = useState("");
   const setWorkspaceSlice = (key, fallback, value) =>
@@ -87,14 +92,49 @@ export default function TailorWorkspace({
   const setRemovedCustomSections = (value) =>
     setWorkspaceSlice("removedCustomSections", {}, value);
   const setCompactLevel = (value) =>
-    setWorkspaceSlice("compactLevel", 0, (current) =>
-      normalizeCompactLevel(typeof value === "function" ? value(current) : value, 0),
+    setWorkspaceSlice("compactLevel", AUTO_LEVEL, (current) =>
+      normalizeCompactLevel(typeof value === "function" ? value(current) : value),
     );
   const currentProfileSignature = profileSignature(profile);
   const isTailoredCurrent =
     Boolean(tailoredProfile) &&
     tailoredSourceSignature === currentProfileSignature;
   const displayProfile = isTailoredCurrent ? tailoredProfile : profile;
+  const [coachTarget, setCoachTarget] = useState(null);
+  // AI 建议从这版删掉的经历：entryId → 理由，显示在对应经历卡片上
+  const removalAdvice = useMemo(
+    () =>
+      Object.fromEntries(
+        (isTailoredCurrent ? tailoredProfile?.tailorRemovals || [] : []).map((advice) => [advice.entryId, advice.reason]),
+      ),
+    [isTailoredCurrent, tailoredProfile],
+  );
+  // 岗位要求里简历还没写到的经历：优先用 AI 改写时给出的缺口，旧结果没有时按规则检查核心要求
+  const gaps = useMemo(() => {
+    if (!isTailoredCurrent) return [];
+    if (Array.isArray(tailoredProfile?.tailorGaps)) return tailoredProfile.tailorGaps;
+    return (analysis?.coreRequirements || [])
+      .filter((item) => evaluateRequirementEvidence(profile, item.requirement, analysis) !== "strong")
+      .slice(0, 5)
+      .map((item) => ({ requirement: item.requirement, reason: "", evidenceHint: item.evidenceHint }));
+  }, [analysis, isTailoredCurrent, profile, tailoredProfile]);
+
+  // 补充的新经历同时写入简历档案和当前定制结果，不需要重新生成
+  const addEvidence = (draft) => {
+    const nextProfile = addEvidenceToProfile(profile, draft);
+    setProfile(nextProfile);
+    setTailoredProfile((current) =>
+      current
+        ? {
+            ...mergeAddedEvidence(current, profile, nextProfile),
+            tailorGaps: (current.tailorGaps || []).filter(
+              (gap) => gap.requirement !== coachTarget?.requirement,
+            ),
+          }
+        : current,
+    );
+    setTailoredSourceSignature(profileSignature(nextProfile));
+  };
 
   const generate = async () => {
     if (!analysis) {
@@ -136,8 +176,12 @@ export default function TailorWorkspace({
   );
   const acceptedCount = changedBullets.filter((bullet) => accepted[bullet.id]).length;
   const condenseIndex = useMemo(
-    () => indexCondenseRecommendations(condensePlan?.recommendations),
-    [condensePlan],
+    () => ({
+      // 生成优化建议时发现的重复条目，和"分析精简空间"用同一套删除/撤销
+      ...indexCondenseRecommendations(duplicateRecommendations(tailoredProfile)),
+      ...indexCondenseRecommendations(condensePlan?.recommendations),
+    }),
+    [condensePlan, tailoredProfile],
   );
 
   const runCondenseAnalysis = async () => {
@@ -399,6 +443,80 @@ export default function TailorWorkspace({
                   </p>
                 </div>
 
+                {isTailoredCurrent && (tailoredProfile?.tailorFocus?.length || tailoredProfile?.tailorOverall) ? (
+                  <div className="mb-4 rounded-xl border border-neutral-200 p-3.5">
+                    <div className="flex items-center gap-2 text-xs font-semibold">
+                      <WandSparkles size={14} />
+                      这次按这些岗位能力改写
+                    </div>
+                    {tailoredProfile.tailorFocus?.length ? (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {tailoredProfile.tailorFocus.map((item) => (
+                          <span key={item} className="rounded-md border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-[11px] text-neutral-700">
+                            {item}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    {tailoredProfile.tailorOverall ? (
+                      <p className="mt-2 text-[11px] leading-5 text-neutral-500">{tailoredProfile.tailorOverall}</p>
+                    ) : null}
+                    {tailoredProfile.tailorVocabulary?.terms?.length || tailoredProfile.tailorVocabulary?.style ? (
+                      <div className="mt-3 border-t border-neutral-100 pt-3">
+                        <p className="text-[11px] font-semibold text-neutral-700">这个行业的说法</p>
+                        {tailoredProfile.tailorVocabulary.style ? (
+                          <p className="mt-1 text-[11px] leading-5 text-neutral-500">{tailoredProfile.tailorVocabulary.style}</p>
+                        ) : null}
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {tailoredProfile.tailorVocabulary.terms.map((term) => (
+                            <span key={`${term.generic}-${term.industry}`} className="rounded-md bg-neutral-50 px-2 py-0.5 text-[11px] text-neutral-600">
+                              {term.generic} → <span className="font-semibold text-neutral-800">{term.industry}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {isTailoredCurrent && tailoredProfile?.tailorToConfirm?.length ? (
+                  <div className="mb-4 rounded-xl border border-amber-200 bg-white p-3.5">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-amber-800">
+                      <ShieldCheck size={14} />
+                      需要你确认
+                    </div>
+                    <ul className="mt-2 space-y-1.5">
+                      {tailoredProfile.tailorToConfirm.map((item) => (
+                        <li key={item} className="text-[11px] leading-5 text-neutral-600">· {item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+
+                {isTailoredCurrent ? (
+                  <EntryPanel
+                    suggestionCount={Object.keys(removalAdvice).length}
+                    onAddNew={() =>
+                      setCoachTarget({
+                        requirement: "补充一段简历里还没有的新经历",
+                        reason: "",
+                        evidenceHint: "实习、项目、比赛、校园或志愿经历都可以；先问在哪里、什么角色、什么时间，再问做了什么、结果如何",
+                        isNew: true,
+                      })
+                    }
+                  />
+                ) : null}
+
+                {isTailoredCurrent && changedBullets.length === 0 ? (
+                  <p className="mb-4 rounded-xl bg-neutral-50 p-3.5 text-[11px] leading-5 text-neutral-500">
+                    现有经历已经写得贴合这个岗位，AI 没有需要改的地方。想让简历更有竞争力，就要补上下面这些岗位看重、但简历里还没写到的经历。
+                  </p>
+                ) : null}
+
+                {gaps.length ? (
+                  <GapPanel gaps={gaps} onAdd={setCoachTarget} />
+                ) : null}
+
                 {condensePlan ? (
                   <div className="mb-4 rounded-xl border border-neutral-200 bg-neutral-50 p-3.5">
                     <div className="flex items-center gap-2 text-xs font-semibold">
@@ -446,7 +564,8 @@ export default function TailorWorkspace({
                   condenseApplied={condenseApplied}
                   removedBullets={removedBullets}
                   removedItems={removedItems}
-                  allowItemRemoval={Boolean(condensePlan)}
+                  allowItemRemoval
+                  removalAdvice={removalAdvice}
                   onAccept={acceptBullet}
                   onUpdate={updateBullet}
                   onApplyCondense={applyCondense}
@@ -464,7 +583,8 @@ export default function TailorWorkspace({
                   condenseApplied={condenseApplied}
                   removedBullets={removedBullets}
                   removedItems={removedItems}
-                  allowItemRemoval={Boolean(condensePlan)}
+                  allowItemRemoval
+                  removalAdvice={removalAdvice}
                   onAccept={acceptBullet}
                   onUpdate={updateBullet}
                   onApplyCondense={applyCondense}
@@ -479,7 +599,8 @@ export default function TailorWorkspace({
                   accepted={accepted}
                   removedItems={removedCustomItems}
                   removedSections={removedCustomSections}
-                  allowRemoval={Boolean(condensePlan)}
+                  allowRemoval
+                  removalAdvice={removalAdvice}
                   onAccept={acceptBullet}
                   onUpdate={updateBullet}
                   onRemoveItem={deleteCustomItem}
@@ -510,12 +631,11 @@ export default function TailorWorkspace({
                 <select
                   className="rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-[11px] outline-none"
                   value={compactLevel}
-                  onChange={(event) => setCompactLevel(Number(event.target.value))}
+                  onChange={(event) => setCompactLevel(event.target.value)}
                 >
-                  <option value={0}>舒展</option>
-                  <option value={1}>紧凑</option>
-                  <option value={2}>更紧凑</option>
-                  <option value={3}>最小可读</option>
+                  {COMPACT_LEVELS.map((level) => (
+                    <option key={level.value} value={level.value}>{level.label}</option>
+                  ))}
                 </select>
               </div>
               <ResumePaper profile={displayProfile} compactLevel={compactLevel} />
@@ -525,6 +645,76 @@ export default function TailorWorkspace({
             </aside>
           </div>
         )}
+      </div>
+      <EvidenceCoach
+        open={Boolean(coachTarget)}
+        onClose={() => setCoachTarget(null)}
+        requirement={coachTarget?.requirement || ""}
+        evidenceHint={[coachTarget?.reason, coachTarget?.evidenceHint].filter(Boolean).join("；")}
+        analysis={analysis}
+        profile={profile}
+        onAddEvidence={(draft) => {
+          addEvidence(draft);
+          notify("已加入简历", "新经历已写进简历档案和右侧预览。");
+        }}
+        notify={notify}
+      />
+    </div>
+  );
+}
+
+// Safari 不支持 field-sizing，用脚本让编辑框随内容变高，避免文字被截断
+function autoGrow(node) {
+  if (!node) return;
+  node.style.height = "auto";
+  node.style.height = `${node.scrollHeight + 2}px`;
+}
+
+function EntryPanel({ suggestionCount, onAddNew }) {
+  return (
+    <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-neutral-200 p-3.5">
+      <div className="min-w-0">
+        <p className="text-xs font-semibold">经历取舍</p>
+        <p className="mt-1 text-[11px] leading-5 text-neutral-500">
+          {suggestionCount
+            ? `AI 建议从这版删掉 ${suggestionCount} 段经历，已在下方对应经历上用红色标出，删不删由你决定。`
+            : "AI 认为现有经历都和这个岗位相关。任何一段都可以在下方点\"删除整段\"自己删掉。"}
+        </p>
+      </div>
+      <button className="secondary-button shrink-0" onClick={onAddNew}>
+        <MessageSquarePlus size={13} />
+        添加一段新经历
+      </button>
+    </div>
+  );
+}
+
+function GapPanel({ gaps, onAdd }) {
+  return (
+    <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50/60 p-3.5">
+      <div className="flex items-center gap-2 text-xs font-semibold text-blue-900">
+        <MessageSquarePlus size={14} />
+        岗位看重、简历里还没写到的经历
+      </div>
+      <p className="mt-1 text-[11px] leading-5 text-blue-800/80">
+        AI 不会替你编这些内容。点"补充经历"，回答几个问题，它会根据你的回答写成新的一条经历。
+      </p>
+      <div className="mt-3 space-y-2">
+        {gaps.map((gap) => (
+          <div key={gap.requirement} className="flex items-start justify-between gap-3 rounded-lg bg-white p-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-neutral-800">{gap.requirement}</p>
+              {gap.reason ? <p className="mt-1 text-[11px] leading-5 text-neutral-500">{gap.reason}</p> : null}
+              {gap.evidenceHint ? (
+                <p className="mt-0.5 text-[11px] leading-5 text-neutral-400">可以从这些经历里找：{gap.evidenceHint}</p>
+              ) : null}
+            </div>
+            <button className="secondary-button shrink-0" onClick={() => onAdd(gap)}>
+              <MessageSquarePlus size={13} />
+              补充经历
+            </button>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -666,6 +856,7 @@ function CustomSectionsControl({
   removedItems,
   removedSections,
   allowRemoval,
+  removalAdvice = {},
   onAccept,
   onUpdate,
   onRemoveItem,
@@ -717,6 +908,7 @@ function CustomSectionsControl({
                     condenseApplied={{}}
                     removedBullets={{}}
                     allowItemRemoval={allowRemoval}
+                    removalReason={removalAdvice[item.id]}
                     onAccept={onAccept}
                     onUpdate={onUpdate}
                     onApplyCondense={() => {}}
@@ -784,6 +976,7 @@ function EditableSection({
   removedBullets,
   removedItems,
   allowItemRemoval,
+  removalAdvice = {},
   onAccept,
   onUpdate,
   onApplyCondense,
@@ -813,6 +1006,7 @@ function EditableSection({
             condenseApplied={condenseApplied}
             removedBullets={removedBullets}
             allowItemRemoval={allowItemRemoval}
+            removalReason={removalAdvice[item.id]}
             onAccept={onAccept}
             onUpdate={onUpdate}
             onApplyCondense={onApplyCondense}
@@ -844,6 +1038,7 @@ function EditableItem({
   condenseApplied,
   removedBullets,
   allowItemRemoval,
+  removalReason,
   onAccept,
   onUpdate,
   onApplyCondense,
@@ -856,7 +1051,14 @@ function EditableItem({
     ([, removed]) => removed.section === section && removed.itemId === item.id,
   );
   return (
-    <div className="rounded-xl border border-neutral-200">
+    <div className={`rounded-xl border ${removalReason !== undefined ? "border-red-200" : "border-neutral-200"}`}>
+      {removalReason !== undefined ? (
+        <div className="rounded-t-xl border-b border-red-100 bg-red-50/70 px-4 py-2 text-[11px] leading-5 text-red-700">
+          <span className="font-semibold">AI 建议从这版删掉</span>
+          {removalReason ? `：${removalReason}` : "：与这个岗位关联较弱"}
+          <span className="text-red-500/80">（可以点右侧"删除整段"，删除后可撤销）</span>
+        </div>
+      ) : null}
       <div className="flex items-center gap-2 px-4 py-3">
         <button
           className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
@@ -903,7 +1105,7 @@ function EditableItem({
                   onKeep={() => onKeepOriginal(recommendation)}
                 />
               ) : null}
-              {bullet.originalText ? (
+              {bullet.originalText && bullet.originalText !== bullet.text ? (
                 <div className="mb-3">
                   <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-neutral-400">
                     原文
@@ -913,11 +1115,31 @@ function EditableItem({
                   </p>
                 </div>
               ) : null}
-              <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-neutral-500">
-                优化建议
-              </p>
+              <div className="mb-1 flex items-center gap-2">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-neutral-500">
+                  {bullet.originalText && bullet.originalText === bullet.text ? "保持原文" : "优化建议"}
+                </p>
+                {bullet.verificationRequired ? <StatusPill tone="warning">需核实</StatusPill> : null}
+              </div>
+              {bullet.tailorReason ? (
+                <p className="mb-2 text-[11px] leading-5 text-neutral-500">{bullet.tailorReason}</p>
+              ) : null}
+              {bullet.originalText !== bullet.text && bullet.tailorTermSwaps?.length ? (
+                <p className="mb-2 text-[11px] leading-5 text-neutral-500">
+                  用词：
+                  {bullet.tailorTermSwaps.map((swap, index) => (
+                    <span key={swap.from}>
+                      {index ? "；" : ""}
+                      {swap.from} → <span className="font-semibold text-neutral-700">{swap.to}</span>
+                    </span>
+                  ))}
+                </p>
+              ) : null}
               <textarea
-                className="field min-h-[86px] resize-y bg-white text-xs leading-5"
+                className="field min-h-[64px] resize-y bg-white text-xs leading-5"
+                style={{ fieldSizing: "content" }}
+                ref={autoGrow}
+                onInput={(event) => autoGrow(event.currentTarget)}
                 value={bullet.text}
                 onChange={(event) =>
                   onUpdate(
@@ -929,6 +1151,7 @@ function EditableItem({
                   )
                 }
               />
+              {bullet.originalText === bullet.text ? null : (
               <div className="mt-2 flex items-center justify-between">
                 <button
                   className="ghost-button"
@@ -956,6 +1179,7 @@ function EditableItem({
                   </button>
                 )}
               </div>
+              )}
             </div>
           )})}
           {removedForItem.map(([key, removed]) => (
@@ -1120,5 +1344,22 @@ function TailorLoading({ progress }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function duplicateRecommendations(profile) {
+  if (!profile) return [];
+  return ["experience", "projects"].flatMap((section) =>
+    (profile[section] || []).flatMap((item) =>
+      (item.bullets || [])
+        .filter((bullet) => bullet.tailorRemoveReason)
+        .map((bullet) => ({
+          section,
+          itemId: item.id,
+          bulletId: bullet.id,
+          action: "remove",
+          reason: bullet.tailorRemoveReason,
+        })),
+    ),
   );
 }

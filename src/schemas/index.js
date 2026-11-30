@@ -5,10 +5,24 @@ const bulletSchema = z.object({
   text: z.string(),
   originalText: z.string().optional(),
   verificationRequired: z.boolean().optional(),
+  tailorReason: z.string().optional(),
+  tailorRemoveReason: z.string().optional(),
+  tailorTermSwaps: z.array(z.object({ from: z.string(), to: z.string() })).optional(),
 });
 
 export const profileSchema = z.object({
   schemaVersion: z.number().default(2),
+  // 定制结果附带的信息（只有 tailoredProfile 会有）
+  tailorGaps: z
+    .array(z.object({ requirement: z.string(), reason: z.string(), evidenceHint: z.string() }))
+    .optional(),
+  tailorFocus: z.array(z.string()).optional(),
+  tailorOverall: z.string().optional(),
+  tailorVocabulary: z
+    .object({ style: z.string(), terms: z.array(z.object({ generic: z.string(), industry: z.string() })) })
+    .optional(),
+  tailorToConfirm: z.array(z.string()).optional(),
+  tailorRemovals: z.array(z.object({ entryId: z.string(), reason: z.string() })).optional(),
   source: z
     .object({
       mode: z.enum(["manual", "upload"]),
