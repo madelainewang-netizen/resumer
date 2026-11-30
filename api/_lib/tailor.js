@@ -281,7 +281,7 @@ export function findTitleOnlyRewrites(input, rewrite) {
 }
 
 /**
- * 需要退回重写的改写：只换了小标题（titleOnly）、写成了口语（colloquial），、比原文长太多（tooLong），或者一个行业说法都没换（noTerms）。
+ * 需要退回重写的改写：只换了小标题（titleOnly）、写成了口语（colloquial），、比原文长太多（tooLong）、一个行业说法都没换（noTerms），敢写模式下还包括原样保留的经历条目（keptAsIs）。
  * 原文本来就有的口语词不算新问题。
  */
 export function findWeakRewrites(input, rewrite, { intensity = "safe" } = {}) {
@@ -291,7 +291,16 @@ export function findWeakRewrites(input, rewrite, { intensity = "safe" } = {}) {
     input.experiences.flatMap((group) => group.bullets.map((bullet) => [bullet.id, group.bullets.map((item) => item.id)])),
   );
   const actions = new Map((rewrite?.bullets || []).map((bullet) => [bullet.id, bullet.action]));
+  // 敢写模式：工作/项目经历里原样保留的条目也退回重写（模型有时一半都选 keep）；
+  // 技能栏、整段建议删掉的经历除外
+  const removedEntries = new Set((rewrite?.entries || []).filter((entry) => entry?.decision === "remove").map((entry) => entry.entryId));
+  const rewritable = new Set(
+    input.experiences
+      .filter((group) => (group.type === "工作/实习" || group.type === "项目") && !removedEntries.has(group.entryId))
+      .flatMap((group) => group.bullets.map((bullet) => bullet.id)),
+  );
   return (rewrite?.bullets || []).flatMap((bullet) => {
+    if (intensity === "bold" && bullet.action === "keep" && rewritable.has(bullet.id)) return [{ ...bullet, issue: "keptAsIs" }];
     if (bullet.action !== "rewrite" || !originals.has(bullet.id)) return [];
     const original = originals.get(bullet.id);
     if (isSameWording(bulletBody(original), bulletBody(bullet.text))) return [{ ...bullet, issue: "titleOnly" }];

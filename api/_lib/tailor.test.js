@@ -410,3 +410,25 @@ describe("tool names", () => {
     expect(weak[0]?.issue).toBe("lostTools");
   });
 });
+
+describe("bold mode does not leave experience bullets untouched", () => {
+  const input = {
+    experiences: [
+      { entryId: "e1", type: "工作/实习", bullets: [{ id: "a", text: "渠道复盘：编写 SQL 归为 6类入口" }] },
+      { entryId: "p1", type: "项目", bullets: [{ id: "b", text: "产品策划：撰写 7个核心模块 PRD" }] },
+      { entryId: "s1", type: "技能", bullets: [{ id: "c", text: "语言：英语" }] },
+    ],
+  };
+  const rewrite = {
+    bullets: [
+      { id: "a", action: "keep", text: "渠道复盘：编写 SQL 归为 6类入口" },
+      { id: "b", action: "keep", text: "产品策划：撰写 7个核心模块 PRD" },
+      { id: "c", action: "keep", text: "语言：英语" },
+    ],
+    entries: [{ entryId: "p1", decision: "remove", reason: "无关" }],
+  };
+  it("sends kept work bullets back only in bold mode", () => {
+    expect(findWeakRewrites(input, rewrite, { intensity: "bold" }).map((b) => [b.id, b.issue])).toEqual([["a", "keptAsIs"]]);
+    expect(findWeakRewrites(input, rewrite, { intensity: "safe" })).toEqual([]);
+  });
+});

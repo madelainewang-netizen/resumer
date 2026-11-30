@@ -137,7 +137,7 @@ export default async function handler(req, res) {
           input: `<jd_analysis>\n${JSON.stringify(analysis)}\n</jd_analysis>
 <focus>${JSON.stringify(rewrite.focus || [])}</focus>
 <vocabulary>${JSON.stringify(rewrite.vocabulary || {})}</vocabulary>
-<task>按 title/situation/act/result/termSwaps 字段返回。下面这些条目上一轮的改写不合格，issue 说明了原因：titleOnly = 只换了小标题、正文和原文一样；colloquial = 写成了口语；tooLong = 比原文长太多，要删掉重复和背景铺垫，正文不超过原文字数；lostTools = 把原文里的工具名（Trae、Codex、SQL、Agent 等）换掉或删掉了，工具名必须原样保留；noTerms = 一个行业说法都没换，请按 vocabulary 把原文里的原行业说法换成目标行业说法，并填 termSwaps。请按《岗位定制改写 Skill》第三步和《简历修改 SOP》第一、二部分重写：正文调整语序、把与 focus 对应的事实放到开头、换用目标岗位的说法，使用简历书面体和 STAR 逻辑；事实不能增加。只返回这些条目，action 一律为 rewrite。</task>
+<task>按 title/situation/act/result/termSwaps 字段返回。下面这些条目上一轮的改写不合格，issue 说明了原因：titleOnly = 只换了小标题、正文和原文一样；colloquial = 写成了口语；tooLong = 比原文长太多，要删掉重复和背景铺垫，正文不超过原文字数；lostTools = 把原文里的工具名（Trae、Codex、SQL、Agent 等）换掉或删掉了，工具名必须原样保留；keptAsIs = 上一轮原样保留了，这次按目标岗位改写；noTerms = 一个行业说法都没换，请按 vocabulary 把原文里的原行业说法换成目标行业说法，并填 termSwaps。请按《岗位定制改写 Skill》第三步和《简历修改 SOP》第一、二部分重写：正文调整语序、把与 focus 对应的事实放到开头、换用目标岗位的说法，使用简历书面体和 STAR 逻辑；事实不能增加。只返回这些条目，action 一律为 rewrite。</task>
 <bullets>${JSON.stringify(
             titleOnly.map((bullet) => ({
               id: bullet.id,
