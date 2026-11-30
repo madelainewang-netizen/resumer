@@ -400,3 +400,13 @@ describe("rewrite intensity", () => {
     expect(out.verificationRequired).toBe(true);
   });
 });
+
+describe("tool names", () => {
+  it("sends back a rewrite that drops Trae", () => {
+    const input = { experiences: [{ bullets: [{ id: "a", text: "流程拆解与 AI提效：拆解重复步骤后用 Trae搭建素材处理 Agent，单份降至约 30分钟" }] }] };
+    const weak = findWeakRewrites(input, {
+      bullets: [{ id: "a", action: "rewrite", text: "流程优化：拆解重复步骤后搭建素材处理工具，单份降至约 30分钟", termSwaps: [{ from: "Agent", to: "工具" }] }],
+    });
+    expect(weak[0]?.issue).toBe("lostTools");
+  });
+});

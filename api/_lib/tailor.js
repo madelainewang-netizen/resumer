@@ -269,6 +269,10 @@ export function bulletBody(text) {
   return match ? match[1] : value;
 }
 
+const TOOL_NAMES = ["Trae", "Codex", "Cursor", "Claude", "Copilot", "SQL", "Python", "Excel", "SPSS", "Midjourney", "Agent", "Zod", "Figma", "Axure", "LLM"].map(
+  (name) => new RegExp(`\\b${name}\\b`, "i"),
+);
+
 const COLLOQUIAL = /帮忙|搞定?|弄好?|一下|然后|挺|比较好/;
 
 /** 标记为 rewrite、但正文和原文一样（只换了小标题）的条目。 */
@@ -299,6 +303,9 @@ export function findWeakRewrites(input, rewrite, { intensity = "safe" } = {}) {
       .filter((id) => id !== bullet.id && actions.get(id) === "remove")
       .reduce((sum, id) => sum + size(originals.get(id)), 0);
     if (size(bullet.text) > (size(original) + merged) * lengthFactor + 6) return [{ ...bullet, issue: "tooLong" }];
+    // 工具名被换掉或删掉（"用 Trae 搭建 Agent"→"搭建工具"）：工具名是硬证据，不能丢
+    const lost = TOOL_NAMES.filter((name) => name.test(original) && !name.test(bullet.text));
+    if (lost.length) return [{ ...bullet, issue: "lostTools" }];
     // 没换任何行业说法：句子还是原行业的口吻
     if (!validTermSwaps(bullet.termSwaps, original, bullet.text).length) return [{ ...bullet, issue: "noTerms" }];
     return [];
