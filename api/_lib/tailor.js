@@ -376,12 +376,14 @@ export function materializeBullets(bullets = [], originals = new Map(), { skillI
     }
     if (!originals.has(bullet.id)) return { ...bullet, text: composeBullet(bullet) };
     // 换成行业说法的词（"客诉"→"售后跟进"）：from 必须是原文里的词，换上去的说法不算"原文没有"
-    const swaps = validTermSwaps(bullet.termSwaps, original);
+    // 技能栏不换词（"用户研究"是方法名，不能变成"客户研究"）
+    const swaps = skillIds.has(bullet.id) ? [] : validTermSwaps(bullet.termSwaps, original);
     const source = [original, ...swaps.map((swap) => swap.to)].join(" ");
     const situation = groundedRatio(bullet.situation, source) >= 0.5 ? bullet.situation : "";
     const text = composeBullet({ ...bullet, situation });
     const grounded = groundedRatio(bulletBody(text), source);
-    if (skillIds.has(bullet.id) && grounded < 0.85) {
+    const renamed = skillIds.has(bullet.id) && (bullet.termSwaps || []).some((swap) => swap?.from && String(original).includes(swap.from) && !text.includes(swap.from));
+    if (skillIds.has(bullet.id) && (grounded < 0.85 || renamed)) {
       return { ...bullet, action: "keep", text: original, termSwaps: [], reason: "改写加了原文没有的内容，这条先保留原文" };
     }
     // 正文里有四分之一以上的说法原文找不到（常见是把别的经历里的细节搬过来），标成需要核实

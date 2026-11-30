@@ -364,3 +364,16 @@ describe("industry wording", () => {
     expect(out.termSwaps).toEqual([{ from: "客诉", to: "售后问题" }]);
   });
 });
+
+describe("skills keep their method names", () => {
+  it("reverts a skills line that renames 用户研究 to 客户研究", () => {
+    const originals = new Map([["s", "运营与研究：活动运营、内容运营、用户分层、竞品分析、用户研究（问卷/访谈）｜Excel、SQL"]]);
+    const skillIds = new Set(["s"]);
+    const [out] = materializeBullets(
+      [{ id: "s", action: "rewrite", title: "客户研究与分析", situation: "", act: "客户研究（问卷/访谈）、客户分层、竞品分析、活动运营、内容运营｜Excel、SQL", result: "", termSwaps: [{ from: "用户研究", to: "客户研究" }] }],
+      originals,
+      { skillIds },
+    );
+    expect(out.action).toBe("keep");
+  });
+});
