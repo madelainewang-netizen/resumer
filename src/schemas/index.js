@@ -7,6 +7,7 @@ const bulletSchema = z.object({
   verificationRequired: z.boolean().optional(),
   tailorReason: z.string().optional(),
   tailorRemoveReason: z.string().optional(),
+  tailorTermSwaps: z.array(z.object({ from: z.string(), to: z.string() })).optional(),
 });
 
 export const profileSchema = z.object({
@@ -17,6 +18,9 @@ export const profileSchema = z.object({
     .optional(),
   tailorFocus: z.array(z.string()).optional(),
   tailorOverall: z.string().optional(),
+  tailorVocabulary: z
+    .object({ style: z.string(), terms: z.array(z.object({ generic: z.string(), industry: z.string() })) })
+    .optional(),
   tailorToConfirm: z.array(z.string()).optional(),
   tailorRemovals: z.array(z.object({ entryId: z.string(), reason: z.string() })).optional(),
   source: z

@@ -461,6 +461,21 @@ export default function TailorWorkspace({
                     {tailoredProfile.tailorOverall ? (
                       <p className="mt-2 text-[11px] leading-5 text-neutral-500">{tailoredProfile.tailorOverall}</p>
                     ) : null}
+                    {tailoredProfile.tailorVocabulary?.terms?.length || tailoredProfile.tailorVocabulary?.style ? (
+                      <div className="mt-3 border-t border-neutral-100 pt-3">
+                        <p className="text-[11px] font-semibold text-neutral-700">这个行业的说法</p>
+                        {tailoredProfile.tailorVocabulary.style ? (
+                          <p className="mt-1 text-[11px] leading-5 text-neutral-500">{tailoredProfile.tailorVocabulary.style}</p>
+                        ) : null}
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {tailoredProfile.tailorVocabulary.terms.map((term) => (
+                            <span key={`${term.generic}-${term.industry}`} className="rounded-md bg-neutral-50 px-2 py-0.5 text-[11px] text-neutral-600">
+                              {term.generic} → <span className="font-semibold text-neutral-800">{term.industry}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -1108,6 +1123,17 @@ function EditableItem({
               </div>
               {bullet.tailorReason ? (
                 <p className="mb-2 text-[11px] leading-5 text-neutral-500">{bullet.tailorReason}</p>
+              ) : null}
+              {bullet.originalText !== bullet.text && bullet.tailorTermSwaps?.length ? (
+                <p className="mb-2 text-[11px] leading-5 text-neutral-500">
+                  用词：
+                  {bullet.tailorTermSwaps.map((swap, index) => (
+                    <span key={swap.from}>
+                      {index ? "；" : ""}
+                      {swap.from} → <span className="font-semibold text-neutral-700">{swap.to}</span>
+                    </span>
+                  ))}
+                </p>
               ) : null}
               <textarea
                 className="field min-h-[64px] resize-y bg-white text-xs leading-5"

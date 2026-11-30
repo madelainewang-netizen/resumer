@@ -11,8 +11,25 @@ import { cleanResumeText } from "../../src/utils/cleanText.js";
 export const tailorRewriteJSONSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["focus", "overall", "summary", "bullets", "gaps", "toConfirm", "entries"],
+  required: ["focus", "vocabulary", "overall", "summary", "bullets", "gaps", "toConfirm", "entries"],
   properties: {
+    vocabulary: {
+      type: "object",
+      additionalProperties: false,
+      required: ["style", "terms"],
+      properties: {
+        style: { type: "string" },
+        terms: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["generic", "industry"],
+            properties: { generic: { type: "string" }, industry: { type: "string" } },
+          },
+        },
+      },
+    },
     entries: {
       type: "array",
       items: {
@@ -48,7 +65,7 @@ export const tailorRewriteJSONSchema = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["id", "action", "title", "situation", "act", "result", "reason", "verificationRequired"],
+        required: ["id", "action", "title", "situation", "act", "result", "termSwaps", "reason", "verificationRequired"],
         properties: {
           id: { type: "string" },
           action: { type: "string", enum: ["rewrite", "keep", "remove"] },
@@ -56,6 +73,15 @@ export const tailorRewriteJSONSchema = {
           situation: { type: "string" },
           act: { type: "string" },
           result: { type: "string" },
+          termSwaps: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["from", "to"],
+              properties: { from: { type: "string" }, to: { type: "string" } },
+            },
+          },
           reason: { type: "string" },
           verificationRequired: { type: "boolean" },
         },
@@ -155,6 +181,7 @@ export function mergeTailorRewrite(profile, rewrite) {
         originalText: bullet.text,
         text,
         tailorReason: String(next?.reason || "").trim(),
+        tailorTermSwaps: unchanged ? [] : validTermSwaps(next?.termSwaps, bullet.text, text),
         // 模型自己标记需要核实，或者改写里出现了原文没有的数字，都要求用户确认
         verificationRequired:
           !unchanged &&
@@ -176,6 +203,13 @@ export function mergeTailorRewrite(profile, rewrite) {
     tailorGaps: gaps,
     tailorFocus: (rewrite?.focus || []).map((item) => String(item).trim()).filter(Boolean).slice(0, 5),
     tailorOverall: cleanResumeText(String(rewrite?.overall || "")),
+    tailorVocabulary: {
+      style: cleanResumeText(String(rewrite?.vocabulary?.style || "")),
+      terms: (rewrite?.vocabulary?.terms || [])
+        .map((term) => ({ generic: cleanResumeText(String(term?.generic || "")), industry: cleanResumeText(String(term?.industry || "")) }))
+        .filter((term) => term.generic && term.industry)
+        .slice(0, 10),
+    },
     tailorRemovals: (rewrite?.entries || [])
       .filter((entry) => entry?.decision === "remove" && String(entry.entryId || "").trim())
       .map((entry) => ({ entryId: entry.entryId, reason: cleanResumeText(String(entry.reason || "")) })),
@@ -242,7 +276,7 @@ export function findTitleOnlyRewrites(input, rewrite) {
 }
 
 /**
- * 需要退回重写的改写：只换了小标题（titleOnly）、写成了口语（colloquial），或者比原文长太多（tooLong）。
+ * 需要退回重写的改写：只换了小标题（titleOnly）、写成了口语（colloquial），、比原文长太多（tooLong），或者一个行业说法都没换（noTerms）。
  * 原文本来就有的口语词不算新问题。
  */
 export function findWeakRewrites(input, rewrite) {
@@ -263,6 +297,8 @@ export function findWeakRewrites(input, rewrite) {
       .filter((id) => id !== bullet.id && actions.get(id) === "remove")
       .reduce((sum, id) => sum + size(originals.get(id)), 0);
     if (size(bullet.text) > (size(original) + merged) * 1.2 + 6) return [{ ...bullet, issue: "tooLong" }];
+    // 没换任何行业说法：句子还是原行业的口吻
+    if (!validTermSwaps(bullet.termSwaps, original, bullet.text).length) return [{ ...bullet, issue: "noTerms" }];
     return [];
   });
 }
@@ -339,11 +375,14 @@ export function materializeBullets(bullets = [], originals = new Map(), { skillI
       return { ...bullet, text: original };
     }
     if (!originals.has(bullet.id)) return { ...bullet, text: composeBullet(bullet) };
-    const situation = groundedRatio(bullet.situation, original) >= 0.5 ? bullet.situation : "";
+    // 换成行业说法的词（"客诉"→"售后跟进"）：from 必须是原文里的词，换上去的说法不算"原文没有"
+    const swaps = validTermSwaps(bullet.termSwaps, original);
+    const source = [original, ...swaps.map((swap) => swap.to)].join(" ");
+    const situation = groundedRatio(bullet.situation, source) >= 0.5 ? bullet.situation : "";
     const text = composeBullet({ ...bullet, situation });
-    const grounded = groundedRatio(bulletBody(text), original);
+    const grounded = groundedRatio(bulletBody(text), source);
     if (skillIds.has(bullet.id) && grounded < 0.85) {
-      return { ...bullet, action: "keep", text: original, reason: "改写加了原文没有的内容，这条先保留原文" };
+      return { ...bullet, action: "keep", text: original, termSwaps: [], reason: "改写加了原文没有的内容，这条先保留原文" };
     }
     // 正文里有四分之一以上的说法原文找不到（常见是把别的经历里的细节搬过来），标成需要核实
     if (grounded < 0.75) {
@@ -351,12 +390,24 @@ export function materializeBullets(bullets = [], originals = new Map(), { skillI
         ...bullet,
         situation,
         text,
+        termSwaps: swaps,
         verificationRequired: true,
         reason: `${String(bullet.reason || "").trim()}（有原文里没有的说法，请逐字核对）`,
       };
     }
-    return { ...bullet, situation, text };
+    return { ...bullet, situation, text, termSwaps: swaps };
   });
+}
+
+/** 只留下真的发生了的换词：from 在原文里、to 出现在改写里、两者不同。 */
+export function validTermSwaps(swaps = [], original = "", rewritten = null) {
+  const seen = new Set();
+  return (swaps || [])
+    .map((swap) => ({ from: cleanResumeText(String(swap?.from || "")), to: cleanResumeText(String(swap?.to || "")) }))
+    .filter((swap) => swap.from && swap.to && swap.from !== swap.to && String(original).includes(swap.from))
+    .filter((swap) => rewritten === null || String(rewritten).includes(swap.to))
+    .filter((swap) => (seen.has(swap.from) ? false : seen.add(swap.from)))
+    .slice(0, 4);
 }
 
 /** 技能类条目（自定义栏目标题含"技能"/"skill"）的 bullet id。 */

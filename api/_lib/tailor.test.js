@@ -144,7 +144,7 @@ describe("colloquial rewrite check", () => {
   it("accepts resume-style rewrites", () => {
     expect(
       findWeakRewrites(input, {
-        bullets: [{ id: "a", action: "rewrite", text: "内容数据复盘：复盘 33 篇历史稿件收录情况，识别高收录选题并调整投稿方向" }],
+        bullets: [{ id: "a", action: "rewrite", text: "内容数据复盘：复盘 33 篇历史稿件收录情况，识别高收录选题并调整投稿方向", termSwaps: [{ from: "发现", to: "识别" }] }],
       }),
     ).toEqual([]);
   });
@@ -273,7 +273,7 @@ describe("too-long rewrites", () => {
   it("allows extra length when a duplicate was merged in", () => {
     const weak = findWeakRewrites(input, {
       bullets: [
-        { id: "a", action: "rewrite", text: "渠道数据复盘：编写SQL将60+个UTM来源归为6类入口，复盘31天曝光与CTR；在Instagram、Facebook评估达人与受众匹配度" },
+        { id: "a", action: "rewrite", text: "渠道数据复盘：编写SQL将60+个UTM来源归为6类入口，复盘31天曝光与点击率；在Instagram、Facebook评估达人与受众匹配度", termSwaps: [{ from: "CTR", to: "点击率" }] },
         { id: "b", action: "remove", text: "", reason: "重复" },
       ],
     });
@@ -328,5 +328,39 @@ describe("borrowed details", () => {
     );
     expect(flagged.verificationRequired).toBe(true);
     expect(flagged.reason).toContain("核对");
+  });
+});
+
+
+import { validTermSwaps } from "./tailor";
+
+describe("industry wording", () => {
+  it("keeps only swaps that really happened", () => {
+    const swaps = validTermSwaps(
+      [
+        { from: "客诉", to: "售后问题" },
+        { from: "VIP", to: "VIC 客户" },
+        { from: "用户", to: "客户" },
+      ],
+      "分类跟进 82条奖品客诉，激励用户多写评价",
+      "分类跟进 82 条奖品售后问题，激励用户多写评价",
+    );
+    expect(swaps).toEqual([{ from: "客诉", to: "售后问题" }]);
+  });
+  it("sends rewrites with no industry wording back for another pass", () => {
+    const input = { experiences: [{ bullets: [{ id: "a", text: "活动履约与客诉：负责奖励名单整理与物流下单，分类跟进 82条奖品客诉" }] }] };
+    const weak = findWeakRewrites(input, {
+      bullets: [{ id: "a", action: "rewrite", text: "履约跟进：分类跟进 82条奖品客诉，负责奖励名单整理与物流下单", termSwaps: [] }],
+    });
+    expect(weak[0]?.issue).toBe("noTerms");
+  });
+  it("does not count swapped-in industry words as invented", () => {
+    const originals = new Map([["a", "活动履约与客诉：负责奖励名单整理与物流下单，分类跟进 82条奖品客诉"]]);
+    const [out] = materializeBullets(
+      [{ id: "a", action: "rewrite", title: "售后跟进与客户关怀", situation: "", act: "分类跟进 82 条奖品售后问题，负责奖励名单整理与物流下单", result: "", termSwaps: [{ from: "客诉", to: "售后问题" }], reason: "r", verificationRequired: false }],
+      originals,
+    );
+    expect(out.verificationRequired).toBe(false);
+    expect(out.termSwaps).toEqual([{ from: "客诉", to: "售后问题" }]);
   });
 });
