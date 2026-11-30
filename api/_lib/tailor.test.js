@@ -85,7 +85,7 @@ describe("resume SOP skill", () => {
 describe("JD tailoring skill", () => {
   it("is loaded by the tailor endpoint and no longer lets unrelated bullets be kept as-is", async () => {
     const { readFileSync } = await import("node:fs");
-    expect(readFileSync("api/tailor-resume.js", "utf8")).toContain("JD_TAILORING_SKILL");
+    expect(readFileSync("api/tailor-resume.js", "utf8")).toContain("jdTailoringSkill(intensity)");
     const { JD_TAILORING_SKILL } = await import("./skills/jdTailoring.js");
     expect(JD_TAILORING_SKILL).toContain("可迁移");
     expect(JD_TAILORING_SKILL).not.toMatch(/无关.{0,10}keep/);
@@ -375,5 +375,28 @@ describe("skills keep their method names", () => {
       { skillIds },
     );
     expect(out.action).toBe("keep");
+  });
+});
+
+
+import { jdTailoringSkill } from "./skills/jdTailoring.js";
+
+describe("rewrite intensity", () => {
+  it("bold mode allows stronger wording but keeps the hard lines", () => {
+    const bold = jdTailoringSkill("bold");
+    expect(bold).toContain("敢写模式");
+    expect(bold).toContain("不能：编数字");
+    expect(bold).not.toContain("{{WORDING_LIMITS}}");
+    expect(jdTailoringSkill("safe")).toContain("宁可少换一个词");
+  });
+  it("bold mode keeps an added background but flags it", () => {
+    const originals = new Map([["w", "选题洞察：复盘 33篇历史稿件的全球 Newsletter收录情况，据此调整选题与投稿"]]);
+    const [out] = materializeBullets(
+      [{ id: "w", action: "rewrite", title: "数据驱动选题", situation: "全球 Newsletter 投稿收录结果不一", act: "复盘 33 篇历史稿件收录情况，据此调整选题与投稿", result: "", termSwaps: [], reason: "r", verificationRequired: false }],
+      originals,
+      { intensity: "bold" },
+    );
+    expect(out.text).toContain("收录结果不一");
+    expect(out.verificationRequired).toBe(true);
   });
 });

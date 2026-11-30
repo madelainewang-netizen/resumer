@@ -114,11 +114,11 @@ function demoTailor(profile, analysis) {
   return clone;
 }
 
-export async function tailorResume(profile, analysis, onProgress) {
+export async function tailorResume(profile, analysis, onProgress, { intensity = "bold" } = {}) {
   try {
     const result = await streamRequest(
       "/api/tailor-resume",
-      { profile: withoutPhoto(profile), analysis },
+      { profile: withoutPhoto(profile), analysis, intensity },
       onProgress,
     );
     return {

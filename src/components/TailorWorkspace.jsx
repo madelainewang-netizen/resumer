@@ -136,6 +136,22 @@ export default function TailorWorkspace({
     setTailoredSourceSignature(profileSignature(nextProfile));
   };
 
+  const [intensity, setIntensityState] = useState(() => {
+    try {
+      return localStorage.getItem(INTENSITY_KEY) === "safe" ? "safe" : "bold";
+    } catch {
+      return "bold";
+    }
+  });
+  const setIntensity = (value) => {
+    setIntensityState(value);
+    try {
+      localStorage.setItem(INTENSITY_KEY, value);
+    } catch {
+      // 浏览器不允许存储时只在这次会话里生效
+    }
+  };
+
   const generate = async () => {
     if (!analysis) {
       notify("请先分析 JD", "AI 需要岗位分析结果才能定制简历。", "error");
@@ -144,7 +160,7 @@ export default function TailorWorkspace({
     setLoading(true);
     setProgress("正在比对岗位要求与简历证据");
     try {
-      const result = await tailorResume(profile, analysis, setProgress);
+      const result = await tailorResume(profile, analysis, setProgress, { intensity });
       setTailoredProfile(result);
       setTailoredSourceSignature(currentProfileSignature);
       setWorkspaceState({ compactLevel });
@@ -361,12 +377,15 @@ export default function TailorWorkspace({
           title="逐条确认优化建议"
           description="AI 建议不会自动覆盖原文。请确认每一项仍然准确，并补充真实的规模、方法和结果。"
           action={
-            isTailoredCurrent ? (
-              <button className="secondary-button" onClick={generate} disabled={loading}>
-                <RotateCcw size={14} />
-                重新生成
-              </button>
-            ) : null
+            <div className="flex items-center gap-2">
+              <IntensitySwitch value={intensity} onChange={setIntensity} disabled={loading} />
+              {isTailoredCurrent ? (
+                <button className="secondary-button" onClick={generate} disabled={loading}>
+                  <RotateCcw size={14} />
+                  重新生成
+                </button>
+              ) : null}
+            </div>
           }
         />
 
@@ -380,7 +399,9 @@ export default function TailorWorkspace({
             </h2>
             <p className="mt-2 max-w-lg text-sm leading-6 text-neutral-500">
               Resumer 会根据“{analysis?.position || "目标岗位"}”重新组织经历表达，
-              但不会创建你未提供的数字、技能或职责。
+              {intensity === "bold"
+                ? "用这个行业的说法、更有力的动词把你的经历写足；不会编造数字和经历，说大了的地方会标出来让你确认。"
+                : "只调整语序和用词，不会放大任何职责和结果。"}
             </p>
             <div className="mt-6 grid w-full max-w-xl grid-cols-3 gap-3">
               {[
@@ -1361,5 +1382,32 @@ function duplicateRecommendations(profile) {
           reason: bullet.tailorRemoveReason,
         })),
     ),
+  );
+}
+
+const INTENSITY_KEY = "resumer.tailorIntensity";
+
+function IntensitySwitch({ value, onChange, disabled }) {
+  const options = [
+    ["bold", "敢写", "用行业说法和强动词写足，说大的地方标出来让你确认"],
+    ["safe", "稳妥", "只调语序和用词，不放大任何职责"],
+  ];
+  return (
+    <div className="flex items-center gap-1 rounded-lg border border-neutral-200 p-0.5" title="改写力度">
+      {options.map(([key, label, hint]) => (
+        <button
+          key={key}
+          type="button"
+          title={hint}
+          disabled={disabled}
+          onClick={() => onChange(key)}
+          className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
+            value === key ? "bg-neutral-900 text-white" : "text-neutral-500 hover:bg-neutral-100"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }

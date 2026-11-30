@@ -280,7 +280,8 @@ export function findTitleOnlyRewrites(input, rewrite) {
  * 需要退回重写的改写：只换了小标题（titleOnly）、写成了口语（colloquial），、比原文长太多（tooLong），或者一个行业说法都没换（noTerms）。
  * 原文本来就有的口语词不算新问题。
  */
-export function findWeakRewrites(input, rewrite) {
+export function findWeakRewrites(input, rewrite, { intensity = "safe" } = {}) {
+  const lengthFactor = intensity === "bold" ? 1.3 : 1.2;
   const originals = new Map(input.experiences.flatMap((group) => group.bullets.map((bullet) => [bullet.id, bullet.text])));
   const groupOf = new Map(
     input.experiences.flatMap((group) => group.bullets.map((bullet) => [bullet.id, group.bullets.map((item) => item.id)])),
@@ -297,7 +298,7 @@ export function findWeakRewrites(input, rewrite) {
     const merged = (groupOf.get(bullet.id) || [])
       .filter((id) => id !== bullet.id && actions.get(id) === "remove")
       .reduce((sum, id) => sum + size(originals.get(id)), 0);
-    if (size(bullet.text) > (size(original) + merged) * 1.2 + 6) return [{ ...bullet, issue: "tooLong" }];
+    if (size(bullet.text) > (size(original) + merged) * lengthFactor + 6) return [{ ...bullet, issue: "tooLong" }];
     // 没换任何行业说法：句子还是原行业的口吻
     if (!validTermSwaps(bullet.termSwaps, original, bullet.text).length) return [{ ...bullet, issue: "noTerms" }];
     return [];
@@ -369,7 +370,8 @@ export function groundedRatio(text, original) {
  * - 技能栏只能删减、调顺序，改写里出现原文没有的内容就保留原文；
  * - 其他条目正文里原文词占比低于 75%，标成"需核实"。
  */
-export function materializeBullets(bullets = [], originals = new Map(), { skillIds = new Set() } = {}) {
+export function materializeBullets(bullets = [], originals = new Map(), { skillIds = new Set(), intensity = "safe" } = {}) {
+  const bold = intensity === "bold";
   return bullets.map((bullet) => {
     const original = originals.get(bullet.id);
     if ((bullet.action === "keep" || bullet.action === "remove") && originals.has(bullet.id)) {
@@ -378,24 +380,26 @@ export function materializeBullets(bullets = [], originals = new Map(), { skillI
     if (!originals.has(bullet.id)) return { ...bullet, text: composeBullet(bullet) };
     // 换成行业说法的词（"客诉"→"售后跟进"）：from 必须是原文里的词，换上去的说法不算"原文没有"
     // 技能栏不换词（"用户研究"是方法名，不能变成"客户研究"）
-    const swaps = skillIds.has(bullet.id) ? [] : validTermSwaps(bullet.termSwaps, original);
+    const swaps = skillIds.has(bullet.id) && !bold ? [] : validTermSwaps(bullet.termSwaps, original);
     const source = [original, ...swaps.map((swap) => swap.to)].join(" ");
-    const situation = groundedRatio(bullet.situation, source) >= 0.5 ? bullet.situation : "";
+    // 稳妥：自编背景直接去掉；敢写：保留，但标出来让候选人确认
+    const situationGrounded = groundedRatio(bullet.situation, source) >= 0.5;
+    const situation = situationGrounded || bold ? bullet.situation : "";
     const text = composeBullet({ ...bullet, situation });
     const grounded = groundedRatio(bulletBody(text), source);
-    const renamed = skillIds.has(bullet.id) && (bullet.termSwaps || []).some((swap) => swap?.from && String(original).includes(swap.from) && !text.includes(swap.from));
+    const renamed = !bold && skillIds.has(bullet.id) && (bullet.termSwaps || []).some((swap) => swap?.from && String(original).includes(swap.from) && !text.includes(swap.from));
     if (skillIds.has(bullet.id) && (grounded < 0.85 || renamed)) {
       return { ...bullet, action: "keep", text: original, termSwaps: [], reason: "改写加了原文没有的内容，这条先保留原文" };
     }
     // 正文里有四分之一以上的说法原文找不到（常见是把别的经历里的细节搬过来），标成需要核实
-    if (grounded < 0.75) {
+    if (grounded < 0.75 || (bold && !situationGrounded && situation)) {
       return {
         ...bullet,
         situation,
         text,
         termSwaps: swaps,
         verificationRequired: true,
-        reason: `${String(bullet.reason || "").trim()}（有原文里没有的说法，请逐字核对）`,
+        reason: `${String(bullet.reason || "").trim()}（${bold ? "这条写得比原文更足，请确认面试时讲得出来" : "有原文里没有的说法，请逐字核对"}）`,
       };
     }
     return { ...bullet, situation, text, termSwaps: swaps };
