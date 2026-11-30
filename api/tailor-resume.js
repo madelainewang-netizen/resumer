@@ -8,6 +8,7 @@ import {
   findWeakRewrites,
   materializeBullets,
   mergeTailorRewrite,
+  skillBulletIds,
   tailorRewriteJSONSchema,
 } from "./_lib/tailor.js";
 
@@ -38,7 +39,12 @@ ${JD_TAILORING_SKILL}
 
 补充要求：
 - 每条 bullet 给出 action：rewrite、keep 或 remove；keep 和 remove 时 title/situation/act/result 都返回空字符串，程序会保留原文。
-- remove 只用于重复：同一段经历里两条讲的是同一件事（常见于候选人后来补充的经历和原有一条内容重叠）。把重复那条里独有的事实并进保留的那条（保留的那条 action=rewrite），重复那条 action=remove，reason 写明和哪条重复，例："与'流程拆解与 AI 提效'一条重复，平台信息已并入该条"。和岗位关系弱但不重复的，不要用 remove，压缩改写即可。
+- remove 用于两种情况，只是建议，候选人自己决定删不删：
+  · 重复：同一段经历里两条讲的是同一件事（常见于候选人后来补充的经历和原有一条内容重叠）。把重复那条里独有的事实并进保留的那条（保留的那条 action=rewrite），重复那条 action=remove，reason 写明和哪条重复，例："与'流程拆解与 AI 提效'一条重复，平台信息已并入该条"。
+  · 琐碎执行：按《简历修改 SOP》"删什么"，与目标岗位无关的执行细节（发奖品、物流下单、客诉条数、排版校对等），reason 写明为什么这次可以删，例："奖品发放与客诉属于执行细节，和 AI 产品岗关系弱，删掉可把篇幅留给项目"。
+  同一段经历至少保留一条。
+- 和 focus 关系弱、但不删的条目要压短，改写后比原文短；只有和 focus 直接相关的条目才可以和原文差不多长。
+- 技能栏（type 为"技能"的条目）只能删减、调整顺序、改小标题，不要写成"设计……开展……完成……"这种句子，也不要加原文没有的技能。
 - 只调整空格、标点但侧重点没变的，不算改写，应该用 keep。
 - reason 用一句话，不超过 40 字，例："小标题改为'数据分析'，SQL 归因提到句首，对应 JD 的数据驱动要求"。
 - 正文一般 40–80 个汉字，且不要比原文明显变长（最多多一成）：简历要排在一页里，加了背景就要删掉别的铺垫；同一个数字或短语不要在一条里出现两次。信息少的条目宁可短，不要注水。
@@ -53,8 +59,9 @@ ${JD_TAILORING_SKILL}
 - entries：对 candidate_resume.experiences 里的每一段经历（按 entryId）给出取舍建议：
   · decision = "remove"：这段经历和目标岗位基本无关，删掉能把篇幅留给更相关的经历；reason 一句话说明为什么（例："酒店前厅经历与 AI 产品岗关联弱，且已有 3 段更相关的实习"）。
   · decision = "keep"：其余情况，reason 可以为空字符串。
-  不要建议删除最近一段实习，也不要建议删掉超过一半的经历；拿不准时用 keep。
+  逐段判断：如果某段经历和目标岗位的核心能力几乎没有交集（例如企业传播、酒店前厅之于 AI 产品岗），而简历里已有至少 3 段更相关的经历或项目，就给 remove，让候选人自己决定。不要建议删除最近一段实习，也不要建议删掉超过一半的经历。
 - act/situation/result 都不要写主语，"我""我们""本人""由本人"都不要出现。
+- candidate_resume.links 是简历抬头已有的链接，不要再在 toConfirm 或 gaps 里问有没有这些链接。
 - toConfirm：改写过程中拿不准、需要候选人本人确认的地方，每条一句具体的问题，最多 8 条；没有就返回空数组。例："'搭建 50 人 KOL 资源库'是你独立完成，还是和团队一起？"、"JD 要求 Python，你会的话可以加进技能栏吗？"
 
 ${WRITING_RULES}
@@ -100,7 +107,8 @@ export default async function handler(req, res) {
       input.experiences.flatMap((group) => group.bullets.map((bullet) => [bullet.id, bullet.text])),
     );
     // STAR 三段由程序拼成一条，保证结构固定
-    rewrite.bullets = materializeBullets(rewrite.bullets, originalsById);
+    const skillIds = skillBulletIds(profile);
+    rewrite.bullets = materializeBullets(rewrite.bullets, originalsById, { skillIds });
 
     // 自动检查：只换了小标题、或写成口语的条目，退回让模型重写一次
     const titleOnly = findWeakRewrites(input, rewrite);
@@ -129,7 +137,7 @@ export default async function handler(req, res) {
           )}</bullets>`,
         });
         const redone = new Map(
-          materializeBullets(redoEvents[0]?.bullets || [], originalsById).map((bullet) => [bullet.id, bullet]),
+          materializeBullets(redoEvents[0]?.bullets || [], originalsById, { skillIds }).map((bullet) => [bullet.id, bullet]),
         );
         rewrite.bullets = rewrite.bullets.map((bullet) => {
           const next = redone.get(bullet.id);

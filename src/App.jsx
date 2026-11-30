@@ -216,7 +216,11 @@ export default function App({ runtime = {} }) {
         jdText={jdText}
         setJDText={setJDText}
         analysis={analysis}
-        setAnalysis={setAnalysis}
+        setAnalysis={(next) => {
+          // 换了 JD 重新分析后，上一份 JD 的改写建议不再适用
+          if (next !== analysis) resetDerivedResume();
+          setAnalysis(next);
+        }}
         profile={profile}
         setProfile={setProfile}
         onProfileChanged={resetDerivedResume}

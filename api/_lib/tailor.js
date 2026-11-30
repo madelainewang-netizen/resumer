@@ -97,6 +97,8 @@ export function buildTailorInput(profile) {
   }
   return {
     targetRole: profile.basics?.targetRole || "",
+    // 简历抬头已有的链接（GitHub、作品集等），免得模型再问"能不能附 GitHub"
+    links: [profile.basics?.links, profile.basics?.extraContact].map((value) => String(value || "").trim()).filter(Boolean),
     summary: profile.basics?.summary || "",
     education: (profile.education || []).map((e) =>
       [e.school, e.degree, e.field].filter(Boolean).join(" "),
@@ -303,13 +305,53 @@ export function composeBullet({ title, situation, act, result }) {
   return lead ? `${lead}：${text}` : text;
 }
 
-/** 模型输出 → 带 text 的 bullet：keep 用原文，rewrite 按 STAR 拼装。 */
-export function materializeBullets(bullets = [], originals = new Map()) {
-  return bullets.map((bullet) => ({
-    ...bullet,
-    text:
-      (bullet.action === "keep" || bullet.action === "remove") && originals.has(bullet.id)
-        ? originals.get(bullet.id)
-        : composeBullet(bullet),
-  }));
+/** 文字切成"词"：中文按相邻两字，英文按单词，数字整体。用来粗略判断一句话的内容是不是原文里有的。 */
+function tokens(text) {
+  const value = String(text || "").toLowerCase();
+  const result = [];
+  for (const run of value.match(/[\u3400-\u9fff]+/g) || []) {
+    if (run.length === 1) result.push(run);
+    for (let i = 0; i < run.length - 1; i += 1) result.push(run.slice(i, i + 2));
+  }
+  result.push(...(value.match(/[a-z]+|\d+(?:\.\d+)?/g) || []));
+  return result;
+}
+
+/** text 里有多大比例的词能在 original 里找到（1 = 全部来自原文）。 */
+export function groundedRatio(text, original) {
+  const list = tokens(text);
+  if (!list.length) return 1;
+  const source = String(original || "").toLowerCase();
+  return list.filter((token) => source.includes(token)).length / list.length;
+}
+
+/**
+ * 模型输出 → 带 text 的 bullet：keep/remove 用原文，rewrite 按 STAR 拼装。
+ * 两道程序检查（提示词管不住时兜底）：
+ * - situation 大半是原文没有的说法（"收录结果不一""数据口径不一"这类自编背景，原文词占比不到一半），直接去掉；
+ * - 技能栏只能删减、调顺序，改写里出现原文没有的内容就保留原文。
+ */
+export function materializeBullets(bullets = [], originals = new Map(), { skillIds = new Set() } = {}) {
+  return bullets.map((bullet) => {
+    const original = originals.get(bullet.id);
+    if ((bullet.action === "keep" || bullet.action === "remove") && originals.has(bullet.id)) {
+      return { ...bullet, text: original };
+    }
+    if (!originals.has(bullet.id)) return { ...bullet, text: composeBullet(bullet) };
+    const situation = groundedRatio(bullet.situation, original) >= 0.5 ? bullet.situation : "";
+    const text = composeBullet({ ...bullet, situation });
+    if (skillIds.has(bullet.id) && groundedRatio(bulletBody(text), original) < 0.85) {
+      return { ...bullet, action: "keep", text: original };
+    }
+    return { ...bullet, situation, text };
+  });
+}
+
+/** 技能类条目（自定义栏目标题含"技能"/"skill"）的 bullet id。 */
+export function skillBulletIds(profile) {
+  return new Set(
+    (profile.customSections || [])
+      .filter((section) => /技能|skill/i.test(section.title || ""))
+      .flatMap((section) => (section.items || []).flatMap((item) => (item.bullets || []).map((bullet) => bullet.id))),
+  );
 }

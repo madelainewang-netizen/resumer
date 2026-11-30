@@ -280,3 +280,41 @@ describe("too-long rewrites", () => {
     expect(weak).toEqual([]);
   });
 });
+
+import { groundedRatio, skillBulletIds } from "./tailor";
+
+describe("grounding checks", () => {
+  const originals = new Map([
+    ["w", "选题洞察与双语传播：复盘 33篇历史稿件的全球 Newsletter收录情况，发现新开业酒店资讯更易被选用，据此调整选题与投稿"],
+    ["c", "剧情生成 Skill设计：针对 AI剧本编造场地设备、把传说当史实、NPC 只会固定对白，主导梳理质量标准并迭代 Skill"],
+    ["s", "AI：Agent工作流（Trae/Codex）、Skill与 Prompt设计、LLM API、模型评测、AIGC（Midjourney）"],
+  ]);
+  it("drops an invented situation but keeps one taken from the original", () => {
+    const [w, c] = materializeBullets(
+      [
+        { id: "w", action: "rewrite", title: "数据验证与选题决策", situation: "全球 Newsletter 投稿收录结果不一", act: "复盘 33 篇历史稿件收录情况，据此调整选题与投稿", result: "" },
+        { id: "c", action: "rewrite", title: "模型边界判断", situation: "AI 剧本编造场地设备、把传说当史实", act: "主导梳理质量标准并迭代 Skill", result: "" },
+      ],
+      originals,
+    );
+    expect(w.text).toBe("数据验证与选题决策：复盘 33 篇历史稿件收录情况，据此调整选题与投稿");
+    expect(c.text).toContain("AI 剧本编造场地设备");
+    expect(groundedRatio("各 Campaign 投放数据口径不一", "统一 IMP、ENG 口径，独立完成 5个 Campaign 的 KOS 投后统计")).toBeLessThan(0.5);
+  });
+  it("keeps a skills line when the rewrite turns it into new prose", () => {
+    const skillIds = skillBulletIds({ customSections: [{ title: "技能", items: [{ bullets: [{ id: "s" }] }] }] });
+    const [prose] = materializeBullets(
+      [{ id: "s", action: "rewrite", title: "Agent 方案与模型评测", situation: "", act: "设计 Agent 工作流与 Skill，调用 LLM API 并开展模型评测，使用 Midjourney 完成 AIGC 产出", result: "" }],
+      originals,
+      { skillIds },
+    );
+    expect(prose.action).toBe("keep");
+    expect(prose.text).toBe(originals.get("s"));
+    const [reordered] = materializeBullets(
+      [{ id: "s", action: "rewrite", title: "AI", situation: "", act: "模型评测、LLM API、Agent工作流（Trae/Codex）、Skill与 Prompt设计", result: "" }],
+      originals,
+      { skillIds },
+    );
+    expect(reordered.action).toBe("rewrite");
+  });
+});
