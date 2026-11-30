@@ -207,7 +207,8 @@ export function mergeTailorRewrite(profile, rewrite) {
       style: cleanResumeText(String(rewrite?.vocabulary?.style || "")),
       terms: (rewrite?.vocabulary?.terms || [])
         .map((term) => ({ generic: cleanResumeText(String(term?.generic || "")), industry: cleanResumeText(String(term?.industry || "")) }))
-        .filter((term) => term.generic && term.industry)
+        // 去掉"复盘 → 复盘"和带括号备注的无效条目
+        .filter((term) => term.generic && term.industry && term.generic !== term.industry && !/[（(]/.test(term.industry))
         .slice(0, 10),
     },
     tailorRemovals: (rewrite?.entries || [])
@@ -404,9 +405,11 @@ export function materializeBullets(bullets = [], originals = new Map(), { skillI
 /** 只留下真的发生了的换词：from 在原文里、to 出现在改写里、两者不同。 */
 export function validTermSwaps(swaps = [], original = "", rewritten = null) {
   const seen = new Set();
+  // 小标题整体换掉不算换词（小标题本来就会改）
+  const title = String(original).match(/^([^：:]{2,18})[：:]/)?.[1]?.trim() || "";
   return (swaps || [])
     .map((swap) => ({ from: cleanResumeText(String(swap?.from || "")), to: cleanResumeText(String(swap?.to || "")) }))
-    .filter((swap) => swap.from && swap.to && swap.from !== swap.to && String(original).includes(swap.from))
+    .filter((swap) => swap.from && swap.to && swap.from !== swap.to && swap.from !== title && String(original).includes(swap.from))
     .filter((swap) => rewritten === null || String(rewritten).includes(swap.to))
     .filter((swap) => (seen.has(swap.from) ? false : seen.add(swap.from)))
     .slice(0, 4);
