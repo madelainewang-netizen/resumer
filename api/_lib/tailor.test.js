@@ -318,3 +318,15 @@ describe("grounding checks", () => {
     expect(reordered.action).toBe("rewrite");
   });
 });
+
+describe("borrowed details", () => {
+  it("flags a rewrite that pulls in wording the original does not have", () => {
+    const originals = new Map([["k", "达人筛选与市场复盘：为港台新马 4个市场设定 4项达人筛选标准，搭建 50人 KOL 资源库；按月整理双品牌 MIV 数据"]]);
+    const [flagged] = materializeBullets(
+      [{ id: "k", action: "rewrite", title: "客群筛选", situation: "", act: "按内容质量与互动表现等 4 项标准，为港台新马 4 个市场筛选合作达人并搭建 50 人资源库", result: "", reason: "x", verificationRequired: false }],
+      originals,
+    );
+    expect(flagged.verificationRequired).toBe(true);
+    expect(flagged.reason).toContain("核对");
+  });
+});

@@ -329,7 +329,8 @@ export function groundedRatio(text, original) {
  * 模型输出 → 带 text 的 bullet：keep/remove 用原文，rewrite 按 STAR 拼装。
  * 两道程序检查（提示词管不住时兜底）：
  * - situation 大半是原文没有的说法（"收录结果不一""数据口径不一"这类自编背景，原文词占比不到一半），直接去掉；
- * - 技能栏只能删减、调顺序，改写里出现原文没有的内容就保留原文。
+ * - 技能栏只能删减、调顺序，改写里出现原文没有的内容就保留原文；
+ * - 其他条目正文里原文词占比低于 75%，标成"需核实"。
  */
 export function materializeBullets(bullets = [], originals = new Map(), { skillIds = new Set() } = {}) {
   return bullets.map((bullet) => {
@@ -340,8 +341,19 @@ export function materializeBullets(bullets = [], originals = new Map(), { skillI
     if (!originals.has(bullet.id)) return { ...bullet, text: composeBullet(bullet) };
     const situation = groundedRatio(bullet.situation, original) >= 0.5 ? bullet.situation : "";
     const text = composeBullet({ ...bullet, situation });
-    if (skillIds.has(bullet.id) && groundedRatio(bulletBody(text), original) < 0.85) {
-      return { ...bullet, action: "keep", text: original };
+    const grounded = groundedRatio(bulletBody(text), original);
+    if (skillIds.has(bullet.id) && grounded < 0.85) {
+      return { ...bullet, action: "keep", text: original, reason: "改写加了原文没有的内容，这条先保留原文" };
+    }
+    // 正文里有四分之一以上的说法原文找不到（常见是把别的经历里的细节搬过来），标成需要核实
+    if (grounded < 0.75) {
+      return {
+        ...bullet,
+        situation,
+        text,
+        verificationRequired: true,
+        reason: `${String(bullet.reason || "").trim()}（有原文里没有的说法，请逐字核对）`,
+      };
     }
     return { ...bullet, situation, text };
   });
